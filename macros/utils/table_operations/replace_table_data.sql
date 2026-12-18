@@ -149,8 +149,11 @@
     ) %}
 {% endmacro %}
 
-{# Fabric - truncate and insert (non-atomic). #}
-{% macro fabric__replace_table_data(relation, rows) %}
+{# Shared truncate + insert for Fabric and SQL Server. Commit is left to the
+   adapter wrappers: putting it here would make sqlserver__replace_table_data
+   commit twice, and older dbt-sqlserver (no commit_if_open) raises on the
+   second adapter.commit(). fabricspark does not use this helper. #}
+{% macro replace_table_data_truncate_insert(relation, rows) %}
     {% do dbt.truncate_relation(relation) %}
     {% do elementary.insert_rows(
         relation,
@@ -160,10 +163,18 @@
     ) %}
 {% endmacro %}
 
+{# Fabric - truncate and insert, then commit. From dbt-fabric 1.12,
+   truncate_relation opens a real transaction, so the replace is rolled back
+   unless committed. Older versions autocommit each statement (non-atomic). #}
+{% macro fabric__replace_table_data(relation, rows) %}
+    {% do elementary.replace_table_data_truncate_insert(relation, rows) %}
+    {% do elementary.edr_commit() %}
+{% endmacro %}
+
 {# SQL Server - truncate and insert, then commit. From dbt-sqlserver 1.12,
    truncate_relation opens a real transaction, so the replace is atomic but is
    rolled back unless committed. Older versions autocommit each statement (non-atomic). #}
 {% macro sqlserver__replace_table_data(relation, rows) %}
-    {% do elementary.fabric__replace_table_data(relation, rows) %}
+    {% do elementary.replace_table_data_truncate_insert(relation, rows) %}
     {% do elementary.edr_commit() %}
 {% endmacro %}
